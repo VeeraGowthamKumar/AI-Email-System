@@ -172,11 +172,6 @@ The system includes 24 sample emails with:
 - SQL injection protection with SQLAlchemy
 - API key management for external services
 
-## 📞 Support
-- **Email**: support@aiassistant.com
-- **Phone**: +1 (555) 123-4567
-- **Hours**: Mon-Fri 9AM-6PM EST
-
 ## 🏆 Evaluation Criteria Met
 - ✅ **Functionality**: Accurate email processing and response generation
 - ✅ **User Experience**: Intuitive dashboard with all required information

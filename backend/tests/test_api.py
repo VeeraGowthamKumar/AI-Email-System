@@ -23,7 +23,7 @@ def test_health():
 	assert resp.json()["status"] == "ok"
 
 
-def test_email_create_and_list_and_process():
+def test_email_create_and_list_and_process(monkeypatch):
 	# create an email
 	payload = {
 		"message_id": "test-1",
@@ -54,7 +54,8 @@ def test_email_create_and_list_and_process():
 	assert len(drafts) >= 1
 	draft_id = drafts[0]["id"]
 
-	# approve and send
+	# approve and send; mock the SMTP service so this test never sends a real email
+	monkeypatch.setattr("app.routers.responses.send_email", lambda *args, **kwargs: True)
 	resp = client.post(f"/api/responses/drafts/{draft_id}/approve")
 	assert resp.status_code == 200
 	assert resp.json()["approved"] is True
@@ -62,3 +63,40 @@ def test_email_create_and_list_and_process():
 	resp = client.post(f"/api/responses/drafts/{draft_id}/send")
 	assert resp.status_code == 200
 	assert resp.json()["sent"] is True
+
+
+
+def test_send_requires_approval_and_preserves_state_when_delivery_fails(monkeypatch):
+	payload = {
+		"message_id": "test-send-failure",
+		"sender": "customer@example.com",
+		"subject": "Support request",
+		"body": "Please help with my account.",
+		"received_at": datetime.now(timezone.utc).isoformat(),
+	}
+	email_resp = client.post("/api/emails/", json=payload)
+	assert email_resp.status_code == 200
+	email_id = email_resp.json()["id"]
+
+	draft_resp = client.post(
+		"/api/responses/drafts",
+		json={"email_id": email_id, "draft_text": "Thanks for contacting support."},
+	)
+	assert draft_resp.status_code == 200
+	draft_id = draft_resp.json()["id"]
+
+	# Direct API calls must not bypass the approval requirement.
+	resp = client.post(f"/api/responses/drafts/{draft_id}/send")
+	assert resp.status_code == 409
+
+	client.post(f"/api/responses/drafts/{draft_id}/approve")
+	monkeypatch.setattr("app.routers.responses.send_email", lambda *args, **kwargs: False)
+
+	resp = client.post(f"/api/responses/drafts/{draft_id}/send")
+	assert resp.status_code == 502
+
+	draft_after = client.get("/api/responses/drafts").json()
+	assert next(d for d in draft_after if d["id"] == draft_id)["sent"] is False
+
+	email_after = client.get("/api/emails/").json()
+	assert next(e for e in email_after if e["id"] == email_id)["is_resolved"] is False

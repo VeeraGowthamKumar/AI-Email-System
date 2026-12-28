@@ -55,14 +55,26 @@ def send_draft(draft_id: int, db: Session = Depends(get_db)):
 	item = db.query(models.DraftResponse).get(draft_id)
 	if not item:
 		raise HTTPException(status_code=404, detail="Draft not found")
+	if not item.approved:
+		raise HTTPException(status_code=409, detail="Draft must be approved before it can be sent")
+	if item.sent:
+		raise HTTPException(status_code=409, detail="Draft has already been sent")
+
 	email = db.query(models.Email).get(item.email_id)
-	# Try to actually send; if SMTP creds missing, just mark as sent
-	sent_ok = False
-	if email and email.sender:
-		sent_ok = send_email(email.sender, f"Re: {email.subject}", item.draft_text or "")
-	item.sent = True if sent_ok else True
-	if email:
-		email.is_resolved = True if sent_ok else True
+	if not email:
+		raise HTTPException(status_code=404, detail="Original email not found")
+	if not email.sender:
+		raise HTTPException(status_code=400, detail="Original email has no recipient address")
+
+	sent_ok = send_email(email.sender, f"Re: {email.subject}", item.draft_text or "")
+	if not sent_ok:
+		raise HTTPException(
+			status_code=502,
+			detail="Email delivery failed. Check the SMTP configuration and try again.",
+		)
+
+	item.sent = True
+	email.is_resolved = True
 	db.commit()
 	db.refresh(item)
 	return to_draft_out(item, db)

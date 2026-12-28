@@ -194,6 +194,7 @@ function DraftsView() {
 	const [drafts, setDrafts] = useState<Draft[]>([])
 	const [selected, setSelected] = useState<Draft | null>(null)
 	const [text, setText] = useState('')
+	const [actionError, setActionError] = useState<string | null>(null)
 
 	const load = async () => {
 		try {
@@ -217,27 +218,26 @@ function DraftsView() {
 
 	const approve = async () => {
 		if (!selected) return
+		setActionError(null)
 		try {
 			const res = await axios.post<Draft>(`/api/responses/drafts/${selected.id}/approve`)
-			setDrafts(drafts.map(d => d.id === selected.id ? res.data : d))
+			setDrafts(current => current.map(d => d.id === selected.id ? res.data : d))
+			setSelected(res.data)
 		} catch (error) {
-			// Fallback: update locally
-			const updatedDraft = { ...selected, approved: true }
-			setDrafts(drafts.map(d => d.id === selected.id ? updatedDraft : d))
-			setSelected(updatedDraft)
+			setActionError(axios.isAxiosError(error) ? error.response?.data?.detail || error.message : 'Could not approve this draft.')
 		}
 	}
 
 	const send = async () => {
 		if (!selected) return
+		setActionError(null)
 		try {
 			const res = await axios.post<Draft>(`/api/responses/drafts/${selected.id}/send`)
-			setDrafts(drafts.map(d => d.id === selected.id ? res.data : d))
+			setDrafts(current => current.map(d => d.id === selected.id ? res.data : d))
+			setSelected(res.data)
 		} catch (error) {
-			// Fallback: update locally
-			const updatedDraft = { ...selected, sent: true, approved: true }
-			setDrafts(drafts.map(d => d.id === selected.id ? updatedDraft : d))
-			setSelected(updatedDraft)
+			// Never claim an email was sent when the API or SMTP service reports failure.
+			setActionError(axios.isAxiosError(error) ? error.response?.data?.detail || error.message : 'Email delivery failed. Please try again.')
 		}
 	}
 
@@ -270,6 +270,7 @@ function DraftsView() {
 						<div style={{ marginBottom: '16px', color: '#cbd5e1' }}>
 							From: {selected.email_sender || 'Unknown sender'}
 						</div>
+						{actionError && <div role="alert" className="error-message" style={{ color: '#dc2626', marginBottom: 12 }}>{actionError}</div>}
 						<textarea 
 							className="textarea" 
 							value={text} 
